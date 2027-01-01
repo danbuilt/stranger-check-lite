@@ -23,14 +23,14 @@ mkdir -p ~/.claude/skills
 unzip stranger-check-lite-v1.zip -d ~/.claude/skills
 ```
 
-From Git, replacing `danbuilt/stranger-check-lite` with the repository's GitHub owner and name:
+From Git:
 
 ```bash
 mkdir -p ~/.claude/skills
 git clone https://github.com/danbuilt/stranger-check-lite.git ~/.claude/skills/stranger-check-lite
 ```
 
-As a Claude Code plugin from the marketplace in this repository (same `danbuilt/stranger-check-lite` placeholder):
+As a Claude Code plugin from the marketplace in this repository:
 
 ```
 /plugin install stranger-check-lite --marketplace danbuilt/stranger-check-lite
