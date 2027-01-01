@@ -7,9 +7,10 @@
 const fs = require('fs');
 const path = require('path');
 const lib = require('./lib');
+const safety = require('./run-safety');
 
 const MAX_BUNDLES = 40;
-const SKIP_DIRS = new Set(['node_modules', '.git', 'coverage', 'stranger-check-report', '.cache', 'vendor']);
+const SKIP_DIRS = new Set(['node_modules', '.git', 'coverage', 'stranger-check-report', '.cache', 'vendor', 'dist', 'build']);
 const SCAN_EXT = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.html', '.json', '.map', '.txt', '.yaml', '.yml', '.toml']);
 
 const PATTERNS = [
@@ -90,8 +91,8 @@ function walk(dir, out = [], depth = 0) {
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
   for (const e of entries) {
     const full = path.join(dir, e.name);
-    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(full, out, depth + 1); }
-    else if (e.isFile()) {
+    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !safety.excluded(full, true)) walk(full, out, depth + 1); }
+    else if (e.isFile() && !safety.excluded(full, false)) {
       const ext = path.extname(e.name).toLowerCase();
       if (SCAN_EXT.has(ext) || e.name.startsWith('.env')) {
         try { if (fs.statSync(full).size <= 5_000_000) out.push(full); } catch {}
@@ -119,39 +120,71 @@ async function main() {
   let discovery = null;
   if (args.discovery && fs.existsSync(String(args.discovery))) discovery = lib.readJson(String(args.discovery));
   const appUrl = args.url ? lib.normalizeUrl(args.url) : discovery && discovery.appUrl;
+  safety.setupFromArgs(args, String(outFile), discovery);
   const findings = [];
   const seen = new Set();
   const scanned = [];
   const notes = [];
+  const browserScan = { pageScanned: false, status: null, reason: 'no app URL was provided', networkError: false, pageNetworkError: false, incomplete: false, failedScripts: [] };
 
   const bundleUrls = new Set(discovery && discovery.bundleUrls || []);
   if (appUrl) {
     const page = await lib.http(appUrl + '/', { delayMs, redirect: 'follow' });
-    if (page.status === 200) {
+    browserScan.status = page.status;
+    if (page.status >= 200 && page.status < 300 && !page.error) {
       scanText(page.text, appUrl + '/', findings, seen);
       scanned.push({ file: appUrl + '/', where: 'browser' });
+      browserScan.pageScanned = true;
+      browserScan.reason = null;
       for (const u of sameOriginScripts(page.text, page.url || appUrl)) bundleUrls.add(u);
-    } else notes.push('Could not fetch app page for the secret scan (HTTP ' + page.status + ').');
+    } else {
+      browserScan.reason = page.status === 0 ? (page.error || 'request failed') : page.error ? page.error : 'HTTP ' + page.status;
+      browserScan.incomplete = true;
+      if (safety.inconclusive(page)) {
+        browserScan.networkError = true;
+        browserScan.pageNetworkError = true;
+      }
+      notes.push('Deployed browser code was NOT scanned: could not fetch app page for the secret scan (' + browserScan.reason + ').');
+    }
   }
-  if (bundleUrls.size > MAX_BUNDLES) notes.push('Stopped after ' + MAX_BUNDLES + ' browser scripts; some code was not scanned for secrets.');
+  if (bundleUrls.size > MAX_BUNDLES) {
+    browserScan.incomplete = true;
+    notes.push('Stopped after ' + MAX_BUNDLES + ' browser scripts; some code was not scanned for secrets.');
+  }
   let n = 0;
   for (const u of bundleUrls) {
     if (n++ >= MAX_BUNDLES) break;
     const res = await lib.http(u, { delayMs });
-    if (res.status !== 200) { notes.push('Could not scan a browser script for secrets: ' + u + ' (HTTP ' + res.status + ').'); continue; }
+    if (res.status !== 200) {
+      browserScan.incomplete = true;
+      const why = res.status === 0 ? (res.error || 'request failed') : 'HTTP ' + res.status;
+      notes.push('Could not scan a browser script for secrets: ' + u + ' (' + why + ').');
+      if (safety.inconclusive(res)) {
+        browserScan.networkError = true;
+        browserScan.failedScripts.push(why);
+      }
+      continue;
+    }
     scanText(res.text, u, findings, seen);
     scanned.push({ file: u, where: 'browser' });
   }
 
   const project = args.project || (discovery && discovery.projectDir);
+  let localScan = null;
   if (project) {
     const dir = path.resolve(String(project));
+    localScan = { files: 0, errors: [] };
     for (const f of walk(dir)) {
       let text = '';
-      try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      try { text = fs.readFileSync(f, 'utf8'); }
+      catch {
+        const msg = 'Could not read local project file ' + path.relative(dir, f) + '.';
+        localScan.errors.push(msg); notes.push(msg); continue;
+      }
       const rel = path.relative(dir, f);
       scanText(text, rel, findings, seen);
       scanned.push({ file: rel, where: path.basename(f).startsWith('.env') ? 'env file' : 'source' });
+      localScan.files++;
     }
   }
 
@@ -160,7 +193,8 @@ async function main() {
   const result = {
     tool: 'stranger-check-lite', step: 'secrets', generatedAt: new Date().toISOString(),
     scannedCount: scanned.length, scanned, secrets, informational: info, notes,
-    outcome: scanned.length === 0 ? 'Not checked' : secrets.length ? 'Exposed' : 'Protected',
+    browserScan, localScan,
+    outcome: secrets.length ? 'Exposed' : (!browserScan.pageScanned || browserScan.incomplete) ? 'Not checked' : 'Protected',
   };
   lib.writeJson(outFile, result);
   console.log(JSON.stringify({ out: outFile, scanned: scanned.length, secrets: secrets.map((s) => s.severity + ' ' + s.type + ' ' + s.masked + ' @ ' + s.file + ':' + s.line), informational: info.length, outcome: result.outcome }, null, 2));

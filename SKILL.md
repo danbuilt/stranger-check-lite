@@ -40,6 +40,14 @@ node "$SKILL_DIR/scripts/run.js" https://yourapp.com --confirm-ownership --proje
    - `--out <dir>` changes the output folder. If an existing folder holds a different report, use a new folder.
 6. Read `stranger-check-report/report.md`. If no tables were found (for example, a preview returns 401), tell the user: no tables could be found, so table checks didn't run; rerun with `--project <path to your app's source folder>`, or publish the app and use the published URL. If discovery found nothing because the app redirected to another address, tell the user and ask before checking that address.
 
+## Network errors and proxies
+
+The scripts automatically honor `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` on Node 22.21.0+ (22.x) and Node 24+. On older Node, they warn that the proxy is ignored; tell the user to upgrade if a proxy is needed. In Claude Code cloud sessions, the user must allow both the app's host and the Supabase host in the environment's network access settings.
+
+If the command exits with code 2 or the report says **Incomplete**, tell the user plainly that the check is incomplete and which checks could not run. If the app or its database could not be reached, say that the network checks did not run and that they need to check network access, the cloud environment's allowed hosts, or proxy settings. Never describe an Incomplete result, or a run that scanned only local files, as a pass. Still report any problems that were found, keeping the warning first. Do not try to bypass the environment's network policy.
+
+The output folder (`--out`), other Stranger Check report folders, `node_modules`, `.git`, `dist` and `build` are excluded from local project scans. When summarizing, state whether the deployed browser code, local files, or both were scanned, using the counts in the report. If the deployed browser code was not scanned, say so explicitly.
+
 ## Outcomes
 
 - **Exposed**: the check showed access that should not be possible.

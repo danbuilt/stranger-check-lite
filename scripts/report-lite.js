@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const lib = require('./lib');
+const safety = require('./run-safety');
 const { decodeJwt } = lib;
 const { UPGRADE_URL } = require('./config');
 
@@ -68,11 +69,8 @@ function main() {
   }
 
   const where = new Map(arr(S.scanned).map((x) => [x.file, x.where]));
-  checks.push({
-    label: 'Secret keys',
-    target: (S.scannedCount || 0) + (S.scannedCount === 1 ? ' file scanned' : ' files scanned'),
-    outcome: S.outcome || 'Not checked',
-  });
+  for (const row of safety.secretSummary(S)) checks.push(row);
+  const assessment = safety.assess(D, S, L);
   if (!S.scannedCount) skipped.push('Secret key scan: no files could be scanned.');
   for (const note of arr(S.notes)) skipped.push('Secret key scan: ' + note);
   for (const note of arr(D.notes)) {
@@ -206,10 +204,15 @@ function main() {
 
   const noTables = !arr(L.tables).length && !arr(D.tables).length;
   let verdict;
-  if (noTables) verdict = 'Incomplete';
+  if (assessment.fatal || noTables) verdict = 'Incomplete';
   else if (findings.length) verdict = 'Problems found';
+  else if (assessment.incomplete) verdict = 'Incomplete';
   else if (ran === 0) verdict = 'No checks could be completed';
   else verdict = 'No problems found in what was checked';
+  for (const w of assessment.warnings) skipped.push('Proxy: ' + clean(w));
+  if (assessment.incomplete) {
+    for (const x of assessment.issues) skipped.push('Incomplete coverage: ' + clean(x));
+  }
 
   const when = new Date(D.generatedAt || Date.now());
   const time = when.toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) + ' (' + when.toISOString() + ')';
@@ -217,6 +220,9 @@ function main() {
   const lines = [];
   const push = (...xs) => lines.push(...xs);
   push('# Stranger Check Lite report', '', '## Verdict', '', '**' + verdict + '**', '');
+  if (assessment.top) push('**' + clean(assessment.top) + '**', '');
+  else if (assessment.incomplete && verdict === 'Incomplete') push('**Some checks could not run. This report is incomplete; see the skipped checks below.**', '');
+  for (const w of assessment.warnings) push('**' + clean(w) + '**', '');
   if (noTables) push('**No tables could be found, so table checks didn\'t run; rerun with --project &lt;path to your app\'s source folder&gt;, or publish the app and use the published URL.**', '');
   if (findings.length) push('Findings: ' + counts.join(', ') + '.', '');
   push(ran + (ran === 1 ? ' check ran; ' : ' checks ran; ') + notChecked + ' not run.' + (review.length ? ' ' + review.length + (review.length === 1 ? ' item needs' : ' items need') + ' a manual look.' : ''), '');
@@ -233,7 +239,7 @@ function main() {
   push('', 'A Protected result means the logged-out request was refused or returned no data. An empty table or bucket can look the same.', '');
 
   push('## Findings', '');
-  if (!findings.length) push('No problems were found in the checks that ran.', '');
+  if (!findings.length) push(verdict === 'Incomplete' ? 'The check is incomplete. No findings were recorded in the parts that ran; this is not a pass.' : 'No problems were found in the checks that ran.', '');
   findings.forEach((f, i) => {
     push('### F' + (i + 1) + '. ' + f.severity + ': ' + f.title, '',
       '- **Evidence:** ' + f.evidence,
@@ -277,7 +283,11 @@ function main() {
   const output = lines.join('\n');
   const file = path.join(dir, 'report.md');
   fs.writeFileSync(file, output, { mode: 0o600 });
-  console.log(JSON.stringify({ out: file, verdict, findings: findings.length, ran, notChecked }, null, 2));
+    console.log(JSON.stringify({ out: file, verdict, findings: findings.length, ran, notChecked }, null, 2));
+  if (assessment.fatal) {
+    console.error('Incomplete: ' + assessment.top);
+    process.exitCode = 2;
+  }
 }
 
 main();

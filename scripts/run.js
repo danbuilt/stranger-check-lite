@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const lib = require('./lib');
+const safety = require('./run-safety');
 
 const USAGE = 'Usage: node run.js <app-url> --confirm-ownership [--project <dir>] [--staging | --confirm-production] [--supabase-url <url>] [--out <dir>] [--delay <ms>]';
 
@@ -23,9 +24,11 @@ function isLocal(u) {
 
 function run(script, args) {
   console.error('\n== ' + script + ' ==');
-  const r = spawnSync(process.execPath, [path.join(__dirname, script), ...args], { stdio: 'inherit', env: process.env });
+  const r = spawnSync(process.execPath, [path.join(__dirname, script), ...args], { stdio: 'inherit', env: Object.assign(safety.childEnv(), { STRANGER_CHECK_OUTPUT_DIR: activeOutDir }) });
   return r.status === 0;
 }
+
+let activeOutDir = '';
 
 function main() {
   const args = lib.parseArgs(process.argv.slice(2));
@@ -58,6 +61,7 @@ function main() {
 
   process.umask(0o077);
   const outDir = path.resolve(String(args.out || 'stranger-check-report'));
+  activeOutDir = outDir;
   fs.mkdirSync(outDir, { recursive: true });
   const f = (n) => path.join(outDir, n);
 
@@ -93,7 +97,10 @@ function main() {
   if (!run('check-logged-out.js', ['--discovery', f('discovery.json'), '--out', f('logged-out.json'), ...delay])) fail('check-logged-out.js failed', 1);
 
   const environment = local ? 'local' : args.staging ? 'staging' : 'production';
-  if (!run('report-lite.js', ['--dir', outDir, '--environment', environment])) fail('report-lite.js failed', 1);
+  const reportResult = spawnSync(process.execPath, [path.join(__dirname, 'report-lite.js'), '--dir', outDir, '--environment', environment], { stdio: 'inherit', env: process.env });
+  if (reportResult.status === 2 && fs.existsSync(reportFile)) {
+    process.exitCode = 2;
+  } else if (reportResult.status !== 0) fail('report-lite.js failed', 1);
   console.error('\nReport: ' + reportFile);
 }
 

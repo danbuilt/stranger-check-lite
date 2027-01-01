@@ -64,6 +64,20 @@ node ~/.claude/skills/stranger-check-lite/scripts/run.js http://localhost:3000 -
 
 `--confirm-ownership` is required. `--project .` includes local source. A remote app needs either `--staging` or `--confirm-production`. Use `--supabase-url <url>` for a Supabase backend on a custom domain, `--out <dir>` to change the output folder, and `--delay <ms>` to wait longer between requests. If no tables are found, rerun with `--project` pointing at your app's source.
 
+## Network access and proxies
+
+The scripts automatically use `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (or their lowercase forms) on Node 22.21.0 and later 22.x releases, and Node 24 and later. They start new Node processes with `NODE_USE_ENV_PROXY=1`; no npm packages are needed. Hosts listed in `NO_PROXY` are contacted directly, including local development hosts if you list them there.
+
+On older Node versions (18 through 22.20, and 23), the scripts print a warning and include it in the report. Those versions do not send requests through the configured proxy automatically. Upgrade Node to use the proxy.
+
+In Claude Code cloud sessions, the user must allow both the app's host and the Supabase host (for example `your-project.supabase.co`) in the environment's network access settings. Using the proxy does not grant access to hosts that the environment blocks.
+
+## Incomplete checks and local files
+
+A request that fails because of DNS, a refused connection, a proxy block, a timeout, or a server or rate-limit error is **Not checked**, unless another response already proved an exposure. If no request gets an HTTP response, or core checks cannot run, the report says **Incomplete** and the command exits with code 2. Scanning only local files never produces a clean result.
+
+Local project scans exclude the `--out` folder, current and previous Stranger Check report folders, `node_modules`, `.git`, `dist` and `build`. The report lists browser code and local project files separately, with the number of files scanned in each. If the deployed app page cannot be fetched, the report says that its deployed browser code was **NOT scanned**.
+
 ## Privacy and support
 
 - Privacy policy: https://paperplatesoftware.com/privacy

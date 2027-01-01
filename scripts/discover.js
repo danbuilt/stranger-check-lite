@@ -6,11 +6,12 @@
 const fs = require('fs');
 const path = require('path');
 const lib = require('./lib');
+const safety = require('./run-safety');
 
 const MAX_BUNDLES = 40;
 const MAX_SOURCE_FILES = 3000;
 const SOURCE_EXT = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.html', '.json', '.env']);
-const SKIP_DIRS = new Set(['node_modules', '.git', '.next/cache', 'coverage', 'stranger-check-report', '.cache', 'vendor']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.next/cache', 'coverage', 'stranger-check-report', '.cache', 'vendor', 'dist', 'build']);
 
 function uniq(arr) { return Array.from(new Set(arr)); }
 
@@ -22,9 +23,10 @@ function walk(dir, out = [], depth = 0) {
     if (out.length >= MAX_SOURCE_FILES) break;
     const full = path.join(dir, e.name);
     if (e.isDirectory()) {
-      if (SKIP_DIRS.has(e.name)) continue;
+      if (SKIP_DIRS.has(e.name) || safety.excluded(full, true)) continue;
       walk(full, out, depth + 1);
     } else if (e.isFile()) {
+      if (safety.excluded(full, false)) continue;
       const ext = path.extname(e.name).toLowerCase();
       if (SOURCE_EXT.has(ext) || e.name.startsWith('.env')) {
         if (/\.(min|map)\.js$/.test(e.name) && dir.includes('node_modules')) continue;
@@ -172,6 +174,7 @@ async function main() {
   }
   const delayMs = args.delay ? Number(args.delay) : undefined;
   const outFile = args.out || 'stranger-check-report/discovery.json';
+  const outputDir = safety.setupFromArgs(args, outFile, null);
   const found = {
     supabaseUrls: [], localSupabaseUrls: [], supabaseAnonKeys: [], firebase: false, firebaseKeys: [], firebaseProjects: [],
     tables: [], buckets: [], rpcs: [], functions: [], apiRoutes: [], routes: [],
@@ -179,12 +182,15 @@ async function main() {
   const notes = [];
   const sources = [];
   const bundles = [];
+  const networkIssues = [];
+  let appPage = null;
 
   if (appUrl) {
     const page = await lib.http(appUrl + '/', { delayMs, redirect: 'follow' });
     if (page.status === 0) notes.push('Could not fetch the app URL: ' + page.error);
     else if (page.error) notes.push(page.error);
     else if (page.status >= 400) notes.push('App URL returned HTTP ' + page.status);
+    appPage = { status: page.status, error: page.error || null, networkError: page.status === 0 };
     sources.push({ kind: 'page', ref: appUrl + '/', status: page.status });
     analyze(page.text, found, appUrl);
     const queue = extractScriptUrls(page.text, page.url || appUrl);
@@ -194,7 +200,14 @@ async function main() {
       if (seen.has(u)) continue;
       seen.add(u);
       const res = await lib.http(u, { delayMs });
-      if (res.status !== 200) { sources.push({ kind: 'bundle', ref: u, status: res.status }); continue; }
+      if (res.status !== 200) {
+          sources.push({ kind: 'bundle', ref: u, status: res.status });
+          if (safety.inconclusive(res)) {
+            const why = 'Could not fetch a browser script. ' + safety.reason(res);
+            notes.push(why); networkIssues.push(why);
+          }
+          continue;
+        }
       bundles.push({ url: u, text: res.text });
       sources.push({ kind: 'bundle', ref: u, status: 200, bytes: res.text.length });
       analyze(res.text, found, appUrl);
@@ -224,6 +237,14 @@ async function main() {
 
   const supabaseUrl = (args['supabase-url'] ? String(args['supabase-url']).replace(/\/+$/, '') : null) || uniq(found.supabaseUrls)[0] || (found.supabaseAnonKeys.length ? uniq(found.localSupabaseUrls)[0] : null) || null;
   const anonKey = uniq(found.supabaseAnonKeys)[0] || null;
+  // An explicit backend address must still be contacted, even when a failed app request prevented key discovery.
+  if (!anonKey && args['supabase-url']) {
+    const probe = await lib.http(supabaseUrl + '/rest/v1/', { delayMs, headers: { accept: 'application/openapi+json' } });
+    if (safety.inconclusive(probe)) {
+      const why = 'Could not reach the supplied database address. ' + safety.reason(probe);
+      notes.push(why); networkIssues.push(why);
+    }
+  }
   let backend = 'unknown';
   if (supabaseUrl && anonKey) backend = 'supabase';
   else if (found.firebase) backend = 'firebase';
@@ -231,7 +252,7 @@ async function main() {
 
   const tables = new Set(found.tables);
   const buckets = new Set(found.buckets);
-  let openApi = { attempted: false, status: null, tables: 0 };
+  let openApi = { attempted: false, status: null, tables: 0, error: null };
 
   if (backend === 'supabase') {
     openApi.attempted = true;
@@ -246,11 +267,19 @@ async function main() {
         if (name && !name.startsWith('rpc/') && !name.includes('/')) { tables.add(name); openApi.tables++; }
       }
     } else {
-      notes.push('Supabase REST root did not return a table list (HTTP ' + res.status + '); table names come from code only.');
+      if (safety.inconclusive(res)) {
+        const why = 'Could not read the Supabase table list. ' + safety.reason(res) + ' Table names come from code only.';
+        notes.push(why); networkIssues.push(why);
+        openApi.error = safety.reason(res);
+      } else notes.push('Supabase REST root did not return a table list (HTTP ' + res.status + '); table names come from code only.');
     }
     const b = await lib.http(supabaseUrl + '/storage/v1/bucket', {
       delayMs, headers: { apikey: anonKey, authorization: 'Bearer ' + anonKey },
     });
+    if (safety.inconclusive(b)) {
+      const why = 'Could not list storage buckets. ' + safety.reason(b);
+      notes.push(why); networkIssues.push(why);
+    }
     const list = lib.jsonOf(b);
     if (Array.isArray(list)) for (const x of list) if (x && (x.name || x.id)) buckets.add(x.name || x.id);
   }
@@ -296,6 +325,9 @@ async function main() {
     sources,
     bundleUrls: bundles.map((b) => b.url),
     notes,
+    outputDir,
+    appPage,
+    networkIssues,
     requests: lib.getRequestCount(),
   };
   lib.writeJson(outFile, result);

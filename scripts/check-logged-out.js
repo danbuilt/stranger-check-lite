@@ -6,6 +6,22 @@
 
 const fs = require('fs');
 const lib = require('./lib');
+const safety = require('./run-safety');
+
+function markFailure(out, ...responses) {
+  const bad = responses.filter((r) => safety.inconclusive(r));
+  if (!bad.length) return;
+  const why = Array.from(new Set(bad.map(safety.reason))).join(' ');
+  out.requestFailed = true;
+  out.requestError = why;
+  // Preserve confirmed exposure, but never call an errored check protected.
+  if (out.outcome !== 'Exposed') {
+    out.outcome = 'Not checked';
+    out.reason = why;
+  } else {
+    out.note = (out.note ? out.note + ' ' : '') + 'An additional request failed. ' + why;
+  }
+}
 
 const RISKY_FN_RE = /(send|e?mail|charge|pay|checkout|webhook|hook|delete|remove|invite|sms|notify|refund|cancel|subscribe|billing|stripe|reset|signup|sign-up|register|cron|seed|migrate|import|upload|create|update|write|insert)/i;
 
@@ -33,7 +49,7 @@ async function checkTable(sb, table, delayMs) {
   const base = sb.url + '/rest/v1/' + encodeURIComponent(table);
   const res = await lib.http(base + '?select=*&limit=1', { delayMs, headers: sbHeaders(sb.anonKey) });
   const out = { target: table, kind: 'table', status: res.status, rowsReturned: false, count: null, columns: [], outcome: 'Not checked', reason: null };
-  if (res.status === 0) { out.reason = 'Request failed: ' + res.error; return out; }
+  if (safety.inconclusive(res)) { markFailure(out, res); return out; }
   const body = lib.jsonOf(res);
   if (res.status === 200 || res.status === 206) {
     if (Array.isArray(body)) {
@@ -56,6 +72,7 @@ async function checkTable(sb, table, delayMs) {
   if (out.outcome === 'Exposed' || out.outcome === 'Protected') {
     const head = await lib.http(base + '?select=*', { method: 'HEAD', delayMs, headers: sbHeaders(sb.anonKey, { prefer: 'count=exact', range: '0-0' }) });
     if (head.status === 200 || head.status === 206) out.count = parseCount(head);
+    if (safety.inconclusive(head)) markFailure(out, head);
   }
   if (out.outcome === 'Exposed') {
     out.sensitiveColumns = out.columns.filter((c) => SENSITIVE_COL_RE.test(c));
@@ -82,12 +99,21 @@ async function checkBucket(sb, bucket, delayMs) {
     else { out.outcome = 'Protected'; out.reason = 'Logged-out listing returned no files (bucket may be empty, or listing is blocked).'; }
   } else if ([400, 401, 403, 404].includes(res.status)) {
     const msg = res.text || '';
-    if (/row-level security|Unauthorized|Access denied|not found|Bucket not found/i.test(msg) || res.status !== 400) {
+    const denied = /row-level security|Unauthorized|Access denied|forbidden/i.test(msg);
+    if (res.status === 401 || res.status === 403 || denied) {
       out.outcome = 'Protected';
       out.reason = 'Logged-out listing was refused (HTTP ' + res.status + ').';
-    } else out.reason = 'Unexpected HTTP 400 from storage.';
+    } else if (res.status === 404 || /not found/i.test(msg)) {
+      out.outcome = 'Not checked';
+      out.reason = 'Storage bucket or listing endpoint was not found (HTTP ' + res.status + ').';
+    } else out.reason = 'Unexpected HTTP ' + res.status + ' from storage.';
   } else if (res.status === 0) out.reason = 'Request failed: ' + res.error;
   else out.reason = 'Unexpected HTTP ' + res.status + '.';
+  markFailure(out, meta, res);
+  if (meta.status !== 200 && meta.status !== 0 && ![400, 401, 403, 404].includes(meta.status) && !safety.inconclusive(meta) && out.outcome === 'Protected') {
+    out.outcome = 'Not checked';
+    out.reason = 'Storage bucket details could not be checked (HTTP ' + meta.status + ').';
+  }
   if (out.publicBucket && out.outcome !== 'Exposed') {
     out.note = 'Bucket is marked public: anyone with a file URL can download that file. Listing is what was tested here.';
   }
@@ -115,7 +141,7 @@ async function checkRoute(appUrl, route, home, delayMs) {
   const url = appUrl + (route.startsWith('/') ? route : '/' + route);
   const res = await lib.http(url, { delayMs });
   const out = { target: route, kind: 'route', status: res.status, outcome: 'Needs review', reason: null };
-  if (res.status === 0) { out.outcome = 'Not checked'; out.reason = 'Request failed: ' + res.error; return out; }
+  if (safety.inconclusive(res)) { markFailure(out, res); return out; }
   if ([301, 302, 303, 307, 308].includes(res.status)) {
     const loc = res.headers.get('location') || '';
     if (/login|sign-?in|auth|log-in/i.test(loc)) { out.outcome = 'Protected'; out.reason = 'Redirects logged-out visitors to a login page.'; }
@@ -165,7 +191,7 @@ async function checkFunction(appUrl, sb, fn, delayMs) {
   }
   const res = await lib.http(url, { delayMs, headers });
   out.status = res.status;
-  if (res.status === 0) { out.reason = 'Request failed: ' + res.error; return out; }
+  if (safety.inconclusive(res)) { markFailure(out, res); return out; }
   if (res.status === 401 || res.status === 403) { out.outcome = 'Protected'; out.reason = 'Logged-out request refused (HTTP ' + res.status + ').'; return out; }
   if (res.status === 404) { out.reason = 'Not found with a GET request (HTTP 404); it may only answer POST.'; return out; }
   if (res.status === 405) { out.reason = 'Exists but does not answer GET (HTTP 405); not probed further to avoid side effects.'; return out; }
@@ -221,7 +247,12 @@ async function main() {
     const homeRes = await lib.http(appUrl + '/', { delayMs, redirect: 'follow' });
     const home = homeRes.status === 200 ? textFingerprint(homeRes.text) : null;
     const routes = d.adminRoutes && d.adminRoutes.length ? d.adminRoutes : [];
-    for (const r of routes) result.routes.push(await checkRoute(appUrl, r, home, delayMs));
+    for (const r of routes) {
+      const checked = await checkRoute(appUrl, r, home, delayMs);
+      if (safety.inconclusive(homeRes)) markFailure(checked, homeRes);
+      result.routes.push(checked);
+    }
+    if (safety.inconclusive(homeRes)) result.homeError = safety.reason(homeRes);
     if (!routes.length) result.notes.push('No admin or dashboard routes were found in the app code.');
   }
 

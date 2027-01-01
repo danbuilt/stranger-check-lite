@@ -4,6 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const safety = require('./run-safety');
+safety.prepareProxy();
 
 const USER_AGENT = 'StrangerCheckLite/1.0 (owner-run pre-launch check)';
 const DEFAULT_DELAY_MS = 250;
@@ -56,13 +58,21 @@ async function request(url, opts = {}) {
       signal: controller.signal,
     });
     let text = '';
-    if (method !== 'HEAD') {
-      try { text = await res.text(); } catch { text = ''; }
+    try {
+      if (method !== 'HEAD') text = await res.text();
+    } catch (err) {
+      const failed = { ok: false, status: 0, headers: res.headers, text: '', url, error: 'Could not read the response body: ' + safety.describeError(err, opts.timeoutMs ?? 15000) };
+      safety.track(url, failed, true);
+      return failed;
     }
     if (text.length > 5_000_000) text = text.slice(0, 5_000_000);
-    return { ok: res.ok, status: res.status, headers: res.headers, text, url, error: undefined };
+    const result = { ok: res.ok, status: res.status, headers: res.headers, text, url, error: undefined };
+    safety.track(url, result, true);
+    return result;
   } catch (err) {
-    return { ok: false, status: 0, headers: new Headers(), text: '', url, error: String(err && err.message || err) };
+    const result = { ok: false, status: 0, headers: new Headers(), text: '', url, error: safety.describeError(err, opts.timeoutMs ?? 15000) };
+    safety.track(url, result, false);
+    return result;
   } finally {
     clearTimeout(timer);
   }
@@ -96,6 +106,7 @@ function readJson(file) {
 
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  if (data && ['discover', 'secrets', 'logged-out'].includes(data.step)) data.network = safety.networkInfo();
   fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
 }
 
