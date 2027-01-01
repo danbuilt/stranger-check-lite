@@ -1,0 +1,24 @@
+{
+  "name": "stranger-check-lite",
+  "owner": {
+    "name": "Paper Plate Software"
+  },
+  "metadata": {
+    "description": "Free, read-only logged-out check for web apps you own.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "stranger-check-lite",
+      "source": "./",
+      "description": "The free, read-only logged-out check for web apps you own. Finds exposed secret keys and data that logged-out visitors can see. Works in Claude Code; needs Node 18+ and network access.",
+      "version": "1.0.0",
+      "license": "MIT",
+      "keywords": [
+        "security",
+        "pre-launch",
+        "supabase"
+      ]
+    }
+  ]
+}
