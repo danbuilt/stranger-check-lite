@@ -2,6 +2,8 @@
 
 Stranger Check Lite is a free, read-only check that shows what a visitor can see in your web app without logging in. It looks through your home page and same-site browser scripts for secret keys. On Supabase apps, it also checks whether a logged-out visitor can read database tables or list files in storage buckets, and it checks the admin pages, server functions and API endpoints it finds. On Firebase and other backends, it runs the secret scan and checks pages and endpoints, but not the database or storage.
 
+Lite is free, and it promotes the paid version: each report ends with one line about the paid Stranger Check and a link to it (see [Paid version](#paid-version)).
+
 This is the directory edition. It contains only written instructions, with no scripts or dependencies. Claude follows those instructions and does each check itself with its own tools. A script-based edition with the same checks is kept at the root of this repository for other install methods.
 
 Lite doesn't test access between signed-in users. It also skips functions whose names suggest they send messages, charge money or change data, and it doesn't call database functions. Anything it didn't check is marked Not checked, so a report with no findings only covers what ran. A run that couldn't reach the app is reported as Incomplete, never as a pass.
@@ -46,6 +48,8 @@ If no tables can be found, for example because a preview address returns 401, th
 - Support: dan@paperplatesoftware.com or [GitHub issues](https://github.com/danbuilt/stranger-check-lite/issues)
 
 ## Paid version
+
+**Heads-up: Lite promotes the paid version.** At the end of each run, Lite adds one line about the paid Stranger Check, with a link to it, to the `report.md` it writes (in an "Upgrade" section) and to Claude's closing summary. It appears once per run, after the results, and nowhere else.
 
 The [paid Stranger Check](https://paperplatesoftware.com/stranger-check) ($19, or $49 with my written review) adds tests between signed-in users and fix prompts for Lovable, Bolt and Cursor.
 
