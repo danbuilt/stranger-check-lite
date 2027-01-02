@@ -89,7 +89,7 @@ Rules:
 - **Buckets:** from `storage.from(...)` and from storage URLs.
 - **Edge functions:** from invoke calls, keep the part before the first `/`.
 - **API routes:** drop a trailing `/`.
-- **Routes:** drop ones ending in `.js`, `.css`, `.png`, `.jpg`, `.svg`, `.ico`, `.json`, `.xml`, `.txt` or `.webp`, and ones starting with `//`. Drop query strings and fragments. A route is an **admin route** if it matches:
+- **Routes:** drop static asset paths (ones whose last segment ends in a dot followed by js, css, json, xml, txt, or a common picture or icon format such as p-n-g, j-p-g, s-v-g, i-c-o or web-p), and ones starting with `//`. Drop query strings and fragments. A route is an **admin route** if it matches:
 
 ```text
 (^|/)(admin|administrator|dashboard|manage|management|backoffice|back-office|internal|staff|console|settings|users|reports?)(/|$|\?)      (case-insensitive)

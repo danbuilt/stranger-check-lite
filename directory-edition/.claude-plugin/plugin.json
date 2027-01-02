@@ -1,7 +1,7 @@
 {
   "name": "stranger-check-lite",
   "displayName": "Stranger Check Lite",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "The free, read-only logged-out check for web apps you own. Finds exposed secret keys and data that logged-out visitors can see. Instructions only, no scripts. Works in Claude Code; needs network access to the app. Each report ends with one line promoting the paid Stranger Check.",
   "author": {
     "name": "Paper Plate Software"
