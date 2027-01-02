@@ -2,7 +2,7 @@
 
 Stranger Check Lite is a free, read-only check that shows what a visitor can see in your web app without logging in. It looks through your home page and same-site browser scripts for secret keys. On Supabase apps, it also checks whether a logged-out visitor can read database tables or list files in storage buckets, and it checks the admin pages, server functions and API endpoints it finds. On Firebase and other backends, it runs the secret scan and checks pages and endpoints, but not the database or storage.
 
-This is the directory edition. It is installed from the Claude plugin directory. It contains only written instructions, with no scripts or dependencies, and Claude does each check itself with its own tools.
+This is the directory edition. It contains only written instructions, with no scripts or dependencies, and Claude does each check itself with its own tools.
 
 Lite doesn't test access between signed-in users. It skips functions whose names suggest they send messages, charge money or change data, and it doesn't call database functions. Anything it didn't check is marked Not checked, so a report with no findings only covers what ran. A run that couldn't reach the app is reported as Incomplete, never as a pass.
 
