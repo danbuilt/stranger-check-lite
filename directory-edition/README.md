@@ -8,7 +8,7 @@ Lite doesn't test access between signed-in users. It also skips functions whose 
 
 ## Requirements
 
-Claude Code, and network access to the app you're checking and to its Supabase backend, if it has one. Nothing needs to be installed. The checks that read response headers work best when Claude can use `curl`; without it, those checks are marked Not checked.
+Claude Code, and network access to the app you're checking and to its Supabase backend, if it has one. Nothing needs to be installed. The checks that read response headers work best when Claude can make requests from a shell; without one, those checks are marked Not checked.
 
 ## Install
 
@@ -36,7 +36,7 @@ Lite has no telemetry and doesn't send your code or reports to Paper Plate Softw
 
 ## Network access and proxies
 
-`curl` uses `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` automatically. In Claude Code cloud sessions, allow both the app's host and the Supabase host (for example `your-project.supabase.co`) in the environment's network access settings. Using a proxy does not grant access to hosts that the environment blocks.
+Requests made from the shell use `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` automatically. In Claude Code cloud sessions, allow both the app's host and the Supabase host (for example `your-project.supabase.co`) in the environment's network access settings. Using a proxy does not grant access to hosts that the environment blocks.
 
 If no tables can be found, for example because a preview address returns 401, the report says Incomplete and suggests rerunning with your app's source folder, or publishing the app and using the published URL.
 

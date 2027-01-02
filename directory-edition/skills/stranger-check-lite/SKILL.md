@@ -28,7 +28,7 @@ Output is one file, `stranger-check-report/report.md`, in the current working fo
 2. Ask: "Is this app yours, or do you have written permission to test it?" Wait for confirmation and stop if it is not given. If the user already confirmed in their request, you do not need to ask again.
 3. Recommend a staging or preview deployment. For anything other than localhost, `127.0.0.1`, `[::1]` or a `*.localhost` name, ask whether the URL is staging or production. If it is production, explain that the check is read-only but will still send requests to the live app, and ask whether to continue. Record the environment as local, staging or production for the report.
 4. Ask whether to include the app's project source folder, if one is available and the user did not say. A project folder helps when the deployed page cannot be read (for example a preview that returns 401).
-5. Check which tools you have. Prefer `curl` in a shell, because it shows status codes, redirect targets and response headers, can send the Supabase headers, and can reach localhost. If no shell is available, use your web fetch tool for public pages and scripts, and mark every check that needs custom headers, HEAD, the storage POST, response headers or localhost as Not checked, with the reason "needs a shell with curl".
+5. Check which tools you have. Prefer a shell, using the request helper in `references/discovery-and-secrets.md`, because it shows status codes, redirect targets and response headers, can send the Supabase headers, and can reach localhost. If no shell is available, use your web fetch tool for public pages and scripts, and mark every check that needs custom headers, HEAD, the storage POST, response headers or localhost as Not checked, with the reason "needs a shell".
 6. Map the app and scan for secret keys, following `references/discovery-and-secrets.md`.
 7. Run the logged-out checks, following `references/logged-out-checks.md`.
 8. Write the report, following `references/report-template.md`, then read it back and check it against the redaction rules there.
@@ -36,7 +36,7 @@ Output is one file, `stranger-check-report/report.md`, in the current working fo
 
 ## Network errors, proxies and cloud sessions
 
-`curl` uses `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (or their lowercase forms) automatically. Do not print proxy values, which can contain passwords.
+Requests made from the shell use `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (or their lowercase forms) automatically. Do not print proxy values, which can contain passwords.
 
 In Claude Code cloud sessions, the environment's network access settings must allow both the app's host and the Supabase host (for example `your-project.supabase.co`). If every request fails with a connection error such as "fetch failed" or "Could not resolve proxy", and a proxy is configured, check whether the shell tool is honoring it; do not change the user's environment settings. If the hosts are blocked by the network policy, tell the user which hosts need to be allowed and let them decide. Never try to bypass the environment's network policy.
 
