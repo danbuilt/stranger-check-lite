@@ -13,12 +13,12 @@ Claude Code, Node.js 18 or newer, and network access to the app you're checking.
 In Claude Code, run:
 
 ```text
-/plugin install stranger-check-lite --marketplace danbuilt/stranger-check-lite
+/plugin install stranger-check-lite-scripts --marketplace danbuilt/stranger-check-lite
 ```
 
 This adds this repository as a marketplace and installs the plugin. It needs Claude Code 2.1.275 or later. If Claude Code doesn't pick up the plugin right away, run `/reload-plugins` or start a new session.
 
-You can also run the same install from your terminal with `claude plugin install stranger-check-lite --marketplace danbuilt/stranger-check-lite`.
+You can also run the same install from your terminal with `claude plugin install stranger-check-lite-scripts --marketplace danbuilt/stranger-check-lite`.
 
 To install it as a standalone skill instead, clone the repository into your skills folder:
 

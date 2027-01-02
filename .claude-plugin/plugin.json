@@ -1,5 +1,5 @@
 {
-  "name": "stranger-check-lite",
+  "name": "stranger-check-lite-scripts",
   "displayName": "Stranger Check Lite",
   "version": "1.0.0",
   "description": "The free, read-only logged-out check for web apps you own. Finds exposed secret keys and data that logged-out visitors can see. Works in Claude Code; needs Node 18+ and network access.",
